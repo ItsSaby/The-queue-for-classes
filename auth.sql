@@ -1,0 +1,4 @@
+CREATE TABLE accounts(id TEXT PRIMARY KEY REFERENCES profiles(id), login TEXT NOT NULL UNIQUE, hash TEXT NOT NULL, salt TEXT NOT NULL, admin INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE sessions(token TEXT PRIMARY KEY, account TEXT NOT NULL REFERENCES accounts(id), expires INTEGER NOT NULL);
+CREATE INDEX session_expiry ON sessions(expires);
+CREATE TABLE attempts(bucket TEXT PRIMARY KEY, count INTEGER NOT NULL, until_ms INTEGER NOT NULL);

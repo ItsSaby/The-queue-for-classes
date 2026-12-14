@@ -1,0 +1,19 @@
+import {fileURLToPath} from 'node:url'
+import {DatabaseSync} from 'node:sqlite'
+import {mkdirSync,readFileSync} from 'node:fs'
+const dir=new URL('../data/',import.meta.url)
+mkdirSync(dir,{recursive:true})
+const sql=new DatabaseSync(fileURLToPath(new URL('para.sqlite',dir)))
+sql.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;')
+sql.exec('BEGIN IMMEDIATE')
+try{
+  if(!sql.prepare('PRAGMA user_version').get().user_version){
+    for(const name of ['schema.sql','auth.sql']) sql.exec(readFileSync(new URL('../'+name,import.meta.url),'utf8'))
+    sql.exec('PRAGMA user_version=1')
+  }
+  sql.exec('COMMIT')
+}catch(error){sql.exec('ROLLBACK');throw error}
+export const db={
+  query(statement,args=[]){return sql.prepare(statement).all(...args)},
+  batch(statements){sql.exec('BEGIN IMMEDIATE');try{const rows=statements.map(([s,a])=>this.query(s,a));sql.exec('COMMIT');return rows}catch(error){sql.exec('ROLLBACK');throw error}}
+}
