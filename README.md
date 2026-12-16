@@ -27,3 +27,7 @@ UPDATE accounts SET admin = 1 WHERE login = 'ваш_логин' RETURNING login;
 Повторные публикации сайта сохраняют очереди, если переменные указывают на ту же базу Turso. Локальный запуск, версия в ChatGPT и Netlify используют отдельные базы и учётные записи. При смене хостинга существующие записи потребуется перенести отдельно. GitHub хранит исходный код. Кнопка «Посмотреть пример» открывает вымышленное расписание до закрытия страницы и не записывает его в базу.
 
 Документация: [импорт репозитория в Netlify](https://docs.netlify.com/manage/projects/add-new-project/), [переменные Functions](https://docs.netlify.com/build/functions/environment-variables/), [Turso](https://docs.turso.tech/quickstart).
+
+
+
+Database: Turso connected for persistent queue storage.
