@@ -15,6 +15,10 @@ try{
     sql.exec(readFileSync(new URL('../migrations/002_web_push.sql',import.meta.url),'utf8'))
     sql.exec('PRAGMA user_version=2')
   }
+  if(sql.prepare('PRAGMA user_version').get().user_version<3){
+    sql.exec(readFileSync(new URL('../migrations/003_schedule_notifications.sql',import.meta.url),'utf8'))
+    sql.exec('PRAGMA user_version=3')
+  }
   sql.exec('COMMIT')
 }catch(error){sql.exec('ROLLBACK');throw error}
 export const db={

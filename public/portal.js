@@ -108,7 +108,7 @@ function detail(){
   if(model().user){
     body+='<h3 class="detailtitle">В очереди · '+waiting.length+'</h3>'+(waiting.map(line).join('')||'<p>Пока никто не записался.</p>')+'<h3 class="detailtitle">Защитили · '+done.length+'</h3>'+(done.map(line).join('')||'<p>Отметок пока нет.</p>')
   }else body+='<p>Войди и зарегистрируй профиль, чтобы увидеть список студентов.</p>'
-  if(model().admin)body+=button('edit','Изменить пару','outlined cta')+button('roster','Статусы всей группы','soft')
+  if(model().admin)body+=button('edit','Изменить пару','outlined cta')+button('roster','Статусы всей группы','soft')+button('delete','Удалить пару','link')
   if(busy && dialogMode==='detail')return
   show('detail',demo?'Пример · очередь':'Очередь на защиту',body)
 }
@@ -152,7 +152,10 @@ document.addEventListener('click',async e=>{
   if(act==='new'){newLesson();return}
   if(act==='detail'||act==='back'){if(b.dataset.id)selected=b.dataset.id;detail();return}
   busy=true;b.disabled=true
-  try{if(['join','done','mark'].includes(act))await mutate(act,b)
+  try{if(act==='delete' && confirm('Удалить пару вместе с её очередью и напоминаниями?')){
+      await request('delete-lesson',{lesson:selected});close();await refresh();toast('Пара удалена')
+    }
+    if(['join','done','mark'].includes(act))await mutate(act,b)
     if(act==='roster')await roster()
     if(act==='logout'){await request('logout',{});await forgetBrowserSubscription().catch(()=>{});close();await refresh()}
   }catch(err){toast(err.message);const el=$('#content');if($('#dialog').open){let error=el.querySelector('.formerror');if(!error){error=document.createElement('p');error.className='formerror';el.append(error)}error.textContent=err.message}}
