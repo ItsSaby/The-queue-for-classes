@@ -46,10 +46,15 @@ export async function queue(req, db, identity, mode) {
     return json({ok:true})
   }
   insist(user,403,'Сначала укажите имя в профиле.')
-  if(path==='lesson'){
+  if(path==='lesson' || path==='edit-lesson'){
     insist(admin,403,'Доступно администратору.')
     const {starts,ends,opens}=data
     insist([starts,ends,opens].every(x=>Number.isSafeInteger(x)&&x>0&&x<4102444800000) && ends>starts && opens<ends,400,'Проверьте время открытия, начала и окончания.')
+    if(path==='edit-lesson'){
+      const result=await db.query('UPDATE lessons SET title=?,starts=?,ends=?,opens=? WHERE id=? RETURNING id',[cleanName(data.title,100),starts,ends,opens,String(data.lesson)])
+      insist(result.length,404,'Пара не найдена.')
+      return json({ok:true,id:result[0].id})
+    }
     const id=crypto.randomUUID()
     await db.query('INSERT INTO lessons VALUES(?,?,?,?,?)',[id,cleanName(data.title,100),starts,ends,opens])
     return json({ok:true,id},201)

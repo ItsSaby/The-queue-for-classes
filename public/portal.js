@@ -1,3 +1,5 @@
+import {openNotifications,forgetBrowserSubscription,reconcileSignedInDevice} from './push-ui.js'
+let linkedLesson=new URL(location.href).searchParams.get('lesson')
 const $=s=>document.querySelector(s)
 const previous=new WeakMap()
 function paint(el,html){if(previous.get(el)!==html){el.innerHTML=html;previous.set(el,html)}}
@@ -28,8 +30,15 @@ async function request(path,data){
 }
 async function refresh(){
   const seq=++stamp
-  try{const data=await request('state');if(seq!==stamp)return;state=data;clockDelta=data.now-Date.now();ready=true;lastError='';render()
-    if(dialogMode==='detail')detail()
+  try{const data=await request('state');if(seq!==stamp)return
+    if(data.signedIn && !state.signedIn)reconcileSignedInDevice(request).catch(()=>{})
+    state=data;clockDelta=data.now-Date.now();ready=true;lastError='';render()
+    if(linkedLesson && !dialogMode){
+      const target=state.lessons.find(l=>l.id===linkedLesson)
+      if(target){selected=target.id;period=target.ends>now()?'upcoming':'past';detail()}
+      else toast('Пара недоступна в текущем расписании.')
+      linkedLesson=null
+    }else if(dialogMode==='detail')detail()
   }catch(error){if(seq!==stamp)return;lastError=error.message;render()}
 }
 function shiftMonth(n){const t=new Date(month+'-01T12:00:00Z');t.setUTCMonth(t.getUTCMonth()+n);month=t.toISOString().slice(0,7);calendar()}
@@ -80,15 +89,15 @@ function field(label,name,type='text',extra=''){return '<label>'+label+'<input n
 const errorbox='<div class="formerror" role="alert"></div>'
 function account(register=false){
   if(!ready){toast('Подождите, загружается профиль.');return}
-  if(state.signedIn){show('account','Профиль','<h2>'+(state.user?'Мой профиль':'Регистрация')+'</h2><p>'+(state.admin?'Администратор группы':'Студент')+'</p><form data-form="profile">'+field('Имя и фамилия','name','text','minlength="2" maxlength="64" autocomplete="name" value="'+esc(state.user)+'"')+errorbox+'<button class="primary">Сохранить имя</button></form>'+(state.mode==='sites'?'<a class="link" href="/signout-with-chatgpt?return_to=/" target="_top">Выйти</a>':button('logout','Выйти','link')));return}
+  if(state.signedIn){show('account','Профиль','<h2>'+(state.user?'Мой профиль':'Регистрация')+'</h2><p>'+(state.admin?'Администратор группы':'Студент')+'</p><form data-form="profile">'+field('Имя и фамилия','name','text','minlength="2" maxlength="64" autocomplete="name" value="'+esc(state.user)+'"')+errorbox+'<button class="primary">Сохранить имя</button></form>' +button('notifications','Уведомления','soft cta')+(state.mode==='sites'?'<a class="link" href="/signout-with-chatgpt?return_to=/" target="_top">Выйти</a>':button('logout','Выйти','link')));return}
   if(state.mode==='sites'){show('account','Профиль','<h2>Вход в очередь</h2><p>Войди через ChatGPT, затем укажи имя для списка группы.</p><a class="primary" target="_top" href="/signin-with-chatgpt?return_to=/">Войти через ChatGPT</a>');return}
   show('account','Аккаунт студента','<h2>'+(register?'Регистрация':'Вход')+'</h2><form data-form="'+(register?'register':'login')+'">'+(register?field('Имя и фамилия','name','text','minlength="2" maxlength="64" autocomplete="name"'):'')+field('Логин','login','text','pattern="[a-zA-Z0-9_.\\-]{3,40}" autocomplete="username" title="3–40 латинских букв, цифр или знаков . _ -"')+field('Пароль · от 10 символов','password','password','minlength="10" maxlength="128" autocomplete="'+(register?'new-password':'current-password')+'"')+errorbox+'<button class="primary">'+(register?'Зарегистрироваться':'Войти')+'</button></form>'+button(register?'account':'register',register?'У меня есть аккаунт':'Создать аккаунт','link'))
 }
 function ensureUser(){if(!model().user){account();return false}return true}
-function newLesson(){if(!ensureUser())return
+function newLesson(lesson=null){if(!ensureUser())return
   const dt=t=>new Date(t+offset).toISOString().slice(0,16)
   const start=Math.ceil((now()+3600000)/1800000)*1800000
-  show('new','Администрирование','<h2>Добавить пару</h2><p>Дата и время по Казахстану (UTC+5).</p><form data-form="lesson">'+field('Название пары','title','text','placeholder="Например, NoSQL" minlength="2" maxlength="100"')+field('Когда откроется запись','opens','datetime-local','value="'+dt(now())+'"')+field('Начало пары','starts','datetime-local','value="'+dt(start)+'"')+field('Окончание пары','ends','datetime-local','value="'+dt(start+3600000)+'"')+errorbox+'<button class="primary">Добавить в расписание</button></form>')}
+  show('new','Администрирование','<h2>'+(lesson?'Изменить пару':'Добавить пару')+'</h2><p>Дата и время по Казахстану (UTC+5).</p><form data-form="'+(lesson?'edit-lesson':'lesson')+'">'+field('Название пары','title','text','value="'+esc(lesson?.title||'')+'" placeholder="Например, NoSQL" minlength="2" maxlength="100"')+field('Когда откроется запись','opens','datetime-local','value="'+dt(lesson?.opens??now())+'"')+field('Начало пары','starts','datetime-local','value="'+dt(lesson?.starts??start)+'"')+field('Окончание пары','ends','datetime-local','value="'+dt(lesson?.ends??(start+3600000))+'"')+errorbox+'<button class="primary">'+(lesson?'Сохранить изменения':'Добавить в расписание')+'</button></form>')}
 function detail(){
   const l=model().lessons.find(x=>x.id===selected);if(!l)return
   const waiting=rows(l.id).filter(x=>!x.done),done=rows(l.id).filter(x=>x.done),own=mine(l.id)
@@ -99,7 +108,7 @@ function detail(){
   if(model().user){
     body+='<h3 class="detailtitle">В очереди · '+waiting.length+'</h3>'+(waiting.map(line).join('')||'<p>Пока никто не записался.</p>')+'<h3 class="detailtitle">Защитили · '+done.length+'</h3>'+(done.map(line).join('')||'<p>Отметок пока нет.</p>')
   }else body+='<p>Войди и зарегистрируй профиль, чтобы увидеть список студентов.</p>'
-  if(model().admin)body+=button('roster','Статусы всей группы','soft')
+  if(model().admin)body+=button('edit','Изменить пару','outlined cta')+button('roster','Статусы всей группы','soft')
   if(busy && dialogMode==='detail')return
   show('detail',demo?'Пример · очередь':'Очередь на защиту',body)
 }
@@ -128,6 +137,7 @@ document.addEventListener('click',async e=>{
   if(b.dataset.period){period=b.dataset.period;day='';render();return}
   if(b.dataset.day){day=day===b.dataset.day?'':b.dataset.day;if(day){const onDay=model().lessons.filter(l=>key(l.starts)===day);period=(onDay.length?onDay.every(l=>l.ends<=now()):day<key(now()))?'past':'upcoming'}render();return}
   const act=b.dataset.act
+  if(!act)return
   if(['all','mine'].includes(act)){mode=act;day='';period='upcoming';render();return}
   if(act==='prev'||act==='next'){shiftMonth(act==='prev'?-1:1);return}
   if(act==='clear'){day='';render();return}
@@ -137,22 +147,25 @@ document.addEventListener('click',async e=>{
   if(act==='help'){help();return}
   if(act==='close'){close();return}
   if(act==='account'||act==='register'){account(act==='register');return}
+  if(act==='notifications'){await openNotifications({show,request});return}
+  if(act==='edit'){newLesson(model().lessons.find(l=>l.id===selected));return}
   if(act==='new'){newLesson();return}
   if(act==='detail'||act==='back'){if(b.dataset.id)selected=b.dataset.id;detail();return}
   busy=true;b.disabled=true
   try{if(['join','done','mark'].includes(act))await mutate(act,b)
     if(act==='roster')await roster()
-    if(act==='logout'){await request('logout',{});close();await refresh()}
+    if(act==='logout'){await request('logout',{});await forgetBrowserSubscription().catch(()=>{});close();await refresh()}
   }catch(err){toast(err.message);const el=$('#content');if($('#dialog').open){let error=el.querySelector('.formerror');if(!error){error=document.createElement('p');error.className='formerror';el.append(error)}error.textContent=err.message}}
   finally{busy=false;b.disabled=false}
 })
 document.addEventListener('submit',async e=>{
   const f=e.target.closest('form[data-form]');if(!f)return;e.preventDefault();if(busy)return
   const data=Object.fromEntries(new FormData(f)),act=f.dataset.form
-  if(act==='lesson')for(const k of ['opens','starts','ends'])data[k]=Date.parse(data[k]+':00+05:00')
+  if(act==='edit-lesson')data.lesson=selected
+  if(['edit-lesson','lesson'].includes(act))for(const k of ['opens','starts','ends'])data[k]=Date.parse(data[k]+':00+05:00')
   const submit=f.querySelector('button');busy=true;submit.disabled=true
   try{await request(act,data);close();if(act==='lesson'){mode='all';day='';period=data.ends>now()?'upcoming':'past';month=key(data.starts).slice(0,7)}
-    await refresh();toast(act==='lesson'?'Пара добавлена':act==='login'?'Вы вошли':'Профиль сохранён')
+    await refresh();toast(act==='edit-lesson'?'Пара обновлена':act==='lesson'?'Пара добавлена':act==='login'?'Вы вошли':'Профиль сохранён')
   }catch(err){f.querySelector('.formerror').textContent=err.message}
   finally{busy=false;submit.disabled=false}
 })
