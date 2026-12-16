@@ -1,4 +1,4 @@
-const labels={position:'Изменение позиции',approach:'Приближение очереди',opening:'Открытие записи на пары',schedule:'Изменения моих пар'}
+const labels={position:'Изменение позиции',approach:'Приближение очереди',opening:'Новые пары и открытие записи',schedule:'Перенос открытия и изменения моих пар',reminder:'За 15 минут до открытия'}
 const regPromise=('serviceWorker' in navigator && window.isSecureContext)
   ?navigator.serviceWorker.register('/sw.js',{scope:'/'}).then(()=>navigator.serviceWorker.ready).catch(()=>null)
   :Promise.resolve(null)

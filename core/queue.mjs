@@ -61,6 +61,11 @@ export async function queue(req, db, identity, mode) {
   }
   const lesson=(await db.query('SELECT * FROM lessons WHERE id=?',[String(data.lesson)]))[0]
   insist(lesson,404,'Пара не найдена.')
+  if(path==='delete-lesson'){
+    insist(admin,403,'Доступно администратору.')
+    await db.query('DELETE FROM lessons WHERE id=?',[lesson.id])
+    return json({ok:true})
+  }
   if(path==='roster'){
     insist(admin,403,'Доступно администратору.')
     return json({people:await db.query('SELECT p.id,p.name,e.done,e.ticket FROM profiles p LEFT JOIN entries e ON e.student=p.id AND e.lesson=? ORDER BY p.name,p.id',[lesson.id])})

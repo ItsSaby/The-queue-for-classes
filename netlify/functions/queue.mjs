@@ -7,7 +7,12 @@ export default async function(request,context){
   try{
     const response=await api(request,db,context.ip)
     if(request.method==='POST' && response.ok && /^\/api\/(join|done|mark|lesson|edit-lesson)$/.test(new URL(request.url).pathname)){
-      try{await dispatch(db,{limit:6})}catch{console.warn('Push dispatch deferred to scheduler')}
+      try{
+        const scheduleChanged=/^\/api\/(lesson|edit-lesson)$/.test(new URL(request.url).pathname)
+        const stopAt=Date.now()+12000
+        let count
+        do{count=await dispatch(db,{limit:6})}while(scheduleChanged && count===6 && Date.now()<stopAt)
+      }catch{console.warn('Push dispatch deferred to scheduler')}
     }
     return response
   }finally{db.close()}

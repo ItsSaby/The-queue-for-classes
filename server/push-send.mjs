@@ -1,18 +1,24 @@
+import webpush from 'web-push'
 import {createHash,randomUUID} from 'node:crypto'
 import {configuration,validateSubscription,channelId} from './push-settings.mjs'
-const titles={approach:'🔔 Порядок',position:'Порядок · очередь',opening:'📅 Открыта запись',schedule:'⚠️ Изменение расписания'}
+const titles={approach:'🔔 Порядок',position:'Порядок · очередь',created:'Порядок — Новая пара!',rescheduled:'Порядок — Изменено время!',reminder:'Порядок — Скоро открытие!',opening:'Порядок — Запись открыта!',schedule:'⚠️ Изменение расписания'}
+const openDate=new Intl.DateTimeFormat('ru-RU',{timeZone:'Asia/Almaty',day:'numeric',month:'long'})
+const openTime=new Intl.DateTimeFormat('ru-RU',{timeZone:'Asia/Almaty',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
 function message(j){
+  const when=openDate.format(j.opens)+' в '+openTime.format(j.opens)
   let title=titles[j.kind],body
   if(j.kind==='approach'){
     title=j.rank===1?'🔔 Порядок: вы следующие!':'📢 Перед вами два человека'
     body=j.title+(j.rank===1?' · Приготовьтесь к защите.':' · Ваша очередь приближается.')
   }else if(j.kind==='position')body=j.title+' · Ваше место в очереди: № '+j.rank+'.'
-  else if(j.kind==='opening')body=j.title+' · Можно занять место в очереди.'
+  else if(j.kind==='created')body='Добавлена новая пара: '+j.title+' 📚\n'+(j.opens>Date.now()?'Запись откроется '+when+'.':'Запись уже открыта.')
+  else if(j.kind==='rescheduled')body='Изменено время открытия записи на пару '+j.title+'.\nНовое время: '+when+'.'
+  else if(j.kind==='reminder')body='Через 15 минут откроется запись на пару '+j.title+'! 📚\nВремя открытия: '+openTime.format(j.opens)+'.'
+  else if(j.kind==='opening')body='Открылась запись на пару '+j.title+'! Переходи и занимай своё место в очереди.'
   else body=j.title+' · Данные пары изменились. Проверьте расписание.'
   return {id:String(j.id),channel:channelId(j.device,j.student),title,body,lesson:j.lesson,tag:'para-'+j.lesson+'-'+(['position','approach'].includes(j.kind)?'queue':j.kind)}
 }
 export async function sendWebPush(sub,msg,ttl){
-  const {default:webpush}=await import('web-push')
   return webpush.sendNotification(sub,JSON.stringify(msg),{
     vapidDetails:{subject:process.env.VAPID_SUBJECT,publicKey:process.env.VAPID_PUBLIC_KEY,privateKey:process.env.VAPID_PRIVATE_KEY},
     TTL:ttl,timeout:3500,urgency:'high',
@@ -20,14 +26,16 @@ export async function sendWebPush(sub,msg,ttl){
   })
 }
 async function deliver(db,id,claim,send){
-  const [j]=await db.query(`SELECT j.*,d.endpoint,d.auth,d.p256dh,d.student,d.position,d.approach,d.schedule,d.opening,l.title,l.opens,l.ends,
+  const [j]=await db.query(`SELECT j.*,d.endpoint,d.auth,d.p256dh,d.student,d.position,d.approach,d.schedule,d.opening,d.reminder,l.title,l.opens,l.ends,
     (SELECT rank FROM push_ranks WHERE lesson=j.lesson AND student=d.student) AS current_rank
     FROM push_jobs j JOIN push_devices d ON d.id=j.device JOIN lessons l ON l.id=j.lesson
     WHERE j.id=? AND j.claim=?`,[id,claim])
   const discard=()=>db.query('DELETE FROM push_jobs WHERE id=? AND claim=?',[id,claim])
-  if(!j || !j.endpoint || !j[j.kind]){await discard();return}
+  const category={created:'opening',rescheduled:'schedule'}[j?.kind] || j?.kind
+  if(!j || !j.endpoint || !j[category]){await discard();return}
   const rankJob=['approach','position'].includes(j.kind)
   if((rankJob && j.rank!==j.current_rank) || (j.kind!=='schedule' && Date.now()>=j.ends)
+    || (j.kind==='reminder' && (Date.now()<j.opens-900000 || Date.now()>=j.opens-840000))
     || (j.kind==='opening' && j.opens>Date.now())){await discard();return}
   if(j.kind==='approach'){
     // The same logical transition is eligible on every device belonging to this student.
@@ -38,7 +46,7 @@ async function deliver(db,id,claim,send){
   const sub={endpoint:j.endpoint,keys:{p256dh:j.p256dh,auth:j.auth}}
   try{
     validateSubscription(sub)
-    const ttl=j.kind==='schedule'?3600:Math.max(1,Math.min(rankJob?120:600,Math.ceil((j.ends-Date.now())/1000)))
+    const ttl=j.kind==='reminder'?Math.max(1,Math.ceil((j.opens-840000-Date.now())/1000)):j.kind==='schedule'?3600:Math.max(1,Math.min(rankJob?120:600,Math.ceil((j.ends-Date.now())/1000)))
     await send(sub,message(j),ttl)
   }catch(error){
     if([404,410].includes(error.statusCode)){
@@ -58,6 +66,7 @@ async function deliver(db,id,claim,send){
 export async function dispatch(db,{send=sendWebPush,limit=12}={}){
   if(send===sendWebPush && !configuration())return 0
   const now=Date.now(),claim=randomUUID()
+  await db.query('UPDATE push_openings SET reminder_due=-1 WHERE reminder_due BETWEEN ? AND ?',[now-59999,now])
   await db.query('UPDATE push_openings SET announced=1 WHERE announced=0 AND due<=? AND lesson IN(SELECT id FROM lessons WHERE ends>?)',[now,now])
   const batch=await db.query(`UPDATE push_jobs SET claim=?,state='sending',available=?,attempts=attempts+1
     WHERE id IN(SELECT id FROM push_jobs WHERE available<=? ORDER BY id LIMIT ?) RETURNING id`,[claim,now+90000,now,limit])
