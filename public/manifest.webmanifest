@@ -1,0 +1,9 @@
+{
+  "id": "/", "start_url": "/", "scope": "/", "lang": "ru",
+  "name": "Порядок — очередь на защиту", "short_name": "Порядок",
+  "display": "standalone", "theme_color": "#5345d7", "background_color": "#f7f7fb",
+  "icons": [
+    {"src":"/icons/192.png","sizes":"192x192","type":"image/png","purpose":"any"},
+    {"src":"/icons/512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}
+  ]
+}

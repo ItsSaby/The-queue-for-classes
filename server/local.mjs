@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url'
 import {api} from './auth.mjs'
 import {db} from './sqlite.mjs'
 const root=fileURLToPath(new URL('../public/',import.meta.url))
-const mime={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.svg':'image/svg+xml','.ttf':'font/ttf'}
+const mime={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.svg':'image/svg+xml','.ttf':'font/ttf','.png':'image/png','.webmanifest':'application/manifest+json'}
 const port=Number(process.env.PORT || 3000)
 http.createServer(async(req,res)=>{
   try{

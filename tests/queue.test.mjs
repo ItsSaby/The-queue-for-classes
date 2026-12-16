@@ -12,7 +12,7 @@ import net from 'node:net'
 test('Два студента, одновременная запись, права, время и перезапуск',async()=>{
   const dir=await mkdtemp(join(tmpdir(),'para-test-'))
   const source=fileURLToPath(new URL('../',import.meta.url))
-  for(const f of ['server','core','schema.sql','auth.sql','public'])await cp(join(source,f),join(dir,f),{recursive:true})
+  for(const f of ['server','core','schema.sql','auth.sql','public','migrations'])await cp(join(source,f),join(dir,f),{recursive:true})
   const socket=net.createServer();socket.listen(0,'127.0.0.1');await once(socket,'listening')
   const port=socket.address().port;await new Promise(r=>socket.close(r))
   const base='http://localhost:'+port

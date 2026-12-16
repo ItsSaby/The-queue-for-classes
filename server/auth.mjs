@@ -1,3 +1,4 @@
+import {settings,deviceId,deviceCookie} from './push-settings.mjs'
 import {randomBytes,randomUUID,createHash,scrypt,timingSafeEqual} from 'node:crypto'
 import {promisify} from 'node:util'
 import {queue,cleanName,insist,payload,fail,json} from '../core/queue.mjs'
@@ -12,7 +13,10 @@ export async function api(req,db,ip='local'){
     if(req.method==='POST' && ['/api/logout','/api/register','/api/login'].includes(path)){
       const data=await payload(req)
       if(path==='/api/logout'){
-        if(token) await db.query('DELETE FROM sessions WHERE token=?',[digest(token)])
+        const actions=[]
+        if(token) actions.push(['DELETE FROM sessions WHERE token=?',[digest(token)]])
+        if(deviceCookie(req)) actions.push(['DELETE FROM push_devices WHERE id=?',[deviceId(deviceCookie(req))]])
+        if(actions.length) await db.batch(actions)
         const res=json({ok:true});res.headers.set('Set-Cookie',cookie('',0));return res
       }
       const login=String(data.login || '').trim().toLowerCase()
@@ -37,10 +41,11 @@ export async function api(req,db,ip='local'){
         id=account.id
       }
       const secret=randomBytes(32).toString('hex')
-      await db.batch([['DELETE FROM sessions WHERE expires<?',[t]],['DELETE FROM attempts WHERE until_ms<?',[t]],['INSERT INTO sessions VALUES(?,?,?)',[digest(secret),id,t+week]]])
+      await db.batch([...(deviceCookie(req)?[['DELETE FROM push_devices WHERE id=? AND student<>?',[deviceId(deviceCookie(req)),id]]]:[]),['DELETE FROM sessions WHERE expires<?',[t]],['DELETE FROM attempts WHERE until_ms<?',[t]],['INSERT INTO sessions VALUES(?,?,?)',[digest(secret),id,t+week]]])
       const res=json({ok:true});res.headers.set('Set-Cookie',cookie(secret,week/1000));return res
     }
     const [identity]=token ? await db.query('SELECT a.id,a.admin FROM sessions s JOIN accounts a ON a.id=s.account WHERE token=? AND expires>?',[digest(token),Date.now()]) : []
+    if(path.startsWith('/api/push/'))return await settings(req,db,identity)
     return await queue(req,db,identity,'portable')
   } catch(error){return fail(error)}
 }

@@ -11,6 +11,10 @@ try{
     for(const name of ['schema.sql','auth.sql']) sql.exec(readFileSync(new URL('../'+name,import.meta.url),'utf8'))
     sql.exec('PRAGMA user_version=1')
   }
+  if(sql.prepare('PRAGMA user_version').get().user_version<2){
+    sql.exec(readFileSync(new URL('../migrations/002_web_push.sql',import.meta.url),'utf8'))
+    sql.exec('PRAGMA user_version=2')
+  }
   sql.exec('COMMIT')
 }catch(error){sql.exec('ROLLBACK');throw error}
 export const db={
