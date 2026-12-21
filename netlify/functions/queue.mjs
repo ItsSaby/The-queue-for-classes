@@ -6,7 +6,7 @@ export default async function(request,context){
   const db=connect()
   try{
     const response=await api(request,db,context.ip)
-    if(request.method==='POST' && response.ok && /^\/api\/(join|done|mark|lesson|edit-lesson)$/.test(new URL(request.url).pathname)){
+    if(request.method==='POST' && response.ok && /^\/api\/(join|done|mark|lesson|edit-lesson|offer|accept|decline|absent|restore|leave)$/.test(new URL(request.url).pathname)){
       try{
         const scheduleChanged=/^\/api\/(lesson|edit-lesson)$/.test(new URL(request.url).pathname)
         const stopAt=Date.now()+12000

@@ -67,7 +67,7 @@ export async function settings(req,db,identity){
     await db.batch([[`INSERT INTO push_devices(id,student,position,approach,opening,schedule,reminder) VALUES(?,?,?,?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET position=excluded.position,approach=excluded.approach,opening=excluded.opening,
       schedule=excluded.schedule,reminder=excluded.reminder WHERE push_devices.student=excluded.student`,[id,identity.id,...flags]],
-      ...categories.filter(k=>!data.prefs[k]).map(k=>["DELETE FROM push_jobs WHERE device=? AND (kind=? OR (?='opening' AND kind='created') OR (?='schedule' AND kind='rescheduled')) AND EXISTS(SELECT 1 FROM push_devices WHERE id=? AND student=?)",[id,k,k,k,id,identity.id]])])
+      ...categories.filter(k=>!data.prefs[k]).map(k=>["DELETE FROM push_jobs WHERE device=? AND (kind=? OR (?='position' AND kind='notice') OR (?='opening' AND kind='created') OR (?='schedule' AND kind='rescheduled')) AND EXISTS(SELECT 1 FROM push_devices WHERE id=? AND student=?)",[id,k,k,k,k,id,identity.id]])])
   }
   return json({ok:true})
 }

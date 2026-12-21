@@ -12,11 +12,12 @@ import {api} from '../server/auth.mjs'
 const sqlFile=name=>readFileSync(new URL('../'+name,import.meta.url),'utf8')
 const migration=sqlFile('migrations/002_web_push.sql')
 const scheduleMigration=sqlFile('migrations/003_schedule_notifications.sql')
+const exchangeMigration=sqlFile('migrations/004_exchange.sql')
 const flags={position:true,approach:true,opening:true,schedule:true}
 const vapid=webpush.generateVAPIDKeys()
 Object.assign(process.env,{VAPID_PUBLIC_KEY:vapid.publicKey,VAPID_PRIVATE_KEY:vapid.privateKey,VAPID_SUBJECT:'mailto:test@example.org'})
 function fixture(){
-  const s=new DatabaseSync(':memory:');s.exec(sqlFile('schema.sql')+sqlFile('auth.sql')+migration+scheduleMigration)
+  const s=new DatabaseSync(':memory:');s.exec(sqlFile('schema.sql')+sqlFile('auth.sql')+migration+scheduleMigration+exchangeMigration)
   const db={query:(q,a=[])=>s.prepare(q).all(...a),batch(list){s.exec('BEGIN');try{const rows=list.map(([q,a])=>this.query(q,a));s.exec('COMMIT');return rows}catch(e){s.exec('ROLLBACK');throw e}}}
   for(const id of ['A','B','C','D','E','X'])db.query('INSERT INTO profiles VALUES(?,?)',[id,'Студент '+id])
   const calls=[]
@@ -104,6 +105,7 @@ test('SDK создаёт шифрованный запрос Web Push с под�
     assert.equal((await client.execute('SELECT count(*) AS n FROM profiles')).rows[0].n,1)
     await client.executeMultiple(migration)
     await client.executeMultiple(scheduleMigration)
+    await client.executeMultiple(exchangeMigration)
   }finally{client.close()}
   const f=fixture();const {sub}=await f.device('A')
   const req=webpush.generateRequestDetails(sub,'Проверка',{vapidDetails:{...vapid,subject:'mailto:test@example.org'}})

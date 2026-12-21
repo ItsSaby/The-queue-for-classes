@@ -52,10 +52,19 @@ function calendar(){
   }paint($('#days'),html)
 }
 function empty(title,copy,actions=''){return '<div class="empty"><span class="empty-icon">'+icon('ticket')+'</span><h3>'+title+'</h3><p>'+copy+'</p>'+actions+'</div>'}
+function noticeRows(lesson){
+  return (state.notices||[]).filter(n=>(!lesson||n.lesson===lesson) && (n.kind!=='offered'||n.expires>now())).map(n=>{
+    const args='data-offer="'+esc(n.offer)+'" data-lesson="'+esc(n.lesson)+'" data-id="'+n.id+'"'
+    const controls=n.kind==='offered'?button('accept','Принять','soft',args)+button('decline','Отклонить','link',args):button('read-notice','Прочитано','link',args)
+    return '<div class="note"><p>'+esc(n.body)+'</p>'+controls+'</div>'
+  }).join('')
+}
 function render(){
   const m=model()
   $('#today').innerHTML=icon('calendar')+'<span>'+fmt(now(),{weekday:'long',day:'numeric',month:'long'})+'</span>'
   $('#account span').textContent=state.user||(state.signedIn?'Регистрация':'Войти')
+  paint($('#inbox'),demo?'':noticeRows())
+  $('#history').hidden=!state.admin||!!demo
   $('#newLesson').hidden=!state.admin||!!demo
   $('#sectionTitle').textContent=mode==='mine'?'Мои записи':'Расписание пар'
   $('#dateClear').hidden=!day
@@ -74,7 +83,7 @@ function render(){
   }
   for(const l of visible){
     const own=mine(l.id)
-    html+='<article class="lesson"><div class="lesson-head"><span class="lesson-icon">'+icon('book')+'</span><div><p class="sub">'+date(l.starts)+' · '+clock(l.starts)+'–'+clock(l.ends)+'</p><h3>'+esc(l.title)+'</h3></div></div><div class="lessonfoot"><span class="status '+(isOpen(l)?'open':'')+'">'+esc(status(l))+'</span>'+button('detail',own?(own.done?'Результат защиты':'Моё место'):'Открыть очередь','outlined','data-id="'+esc(l.id)+'"')+'</div></article>'
+    html+='<article class="lesson"><div class="lesson-head"><span class="lesson-icon">'+icon('book')+'</span><div><p class="sub">'+date(l.starts)+' · '+clock(l.starts)+'–'+clock(l.ends)+'</p><h3>'+esc(l.title)+'</h3></div></div><div class="lessonfoot"><span class="status '+(isOpen(l)?'open':'')+'">'+esc(status(l))+'</span>'+button('detail',own?(own.no_show?'Не явился':own.done?'Результат защиты':'Моё место'):'Открыть очередь','outlined','data-id="'+esc(l.id)+'"')+'</div></article>'
   }paint($('#list'),html)
 }
 function show(type,tag,html){
@@ -100,21 +109,25 @@ function newLesson(lesson=null){if(!ensureUser())return
   show('new','Администрирование','<h2>'+(lesson?'Изменить пару':'Добавить пару')+'</h2><p>Дата и время по Казахстану (UTC+5).</p><form data-form="'+(lesson?'edit-lesson':'lesson')+'">'+field('Название пары','title','text','value="'+esc(lesson?.title||'')+'" placeholder="Например, NoSQL" minlength="2" maxlength="100"')+field('Когда откроется запись','opens','datetime-local','value="'+dt(lesson?.opens??now())+'"')+field('Начало пары','starts','datetime-local','value="'+dt(lesson?.starts??start)+'"')+field('Окончание пары','ends','datetime-local','value="'+dt(lesson?.ends??(start+3600000))+'"')+errorbox+'<button class="primary">'+(lesson?'Сохранить изменения':'Добавить в расписание')+'</button></form>')}
 function detail(){
   const l=model().lessons.find(x=>x.id===selected);if(!l)return
-  const waiting=rows(l.id).filter(x=>!x.done),done=rows(l.id).filter(x=>x.done),own=mine(l.id)
-  const line=(x,i)=>'<div class="row"><span class="rank">'+(x.done?'✓':i+1)+'</span><strong>'+esc(x.name)+(x.mine?' · вы':'')+'</strong></div>'
+  const waiting=rows(l.id).filter(x=>!x.done&&!x.no_show),done=rows(l.id).filter(x=>x.done),own=mine(l.id)
+  const myRank=waiting.findIndex(x=>x.mine)+1
+  const canOffer=x=>!demo && myRank && !x.mine && !x.done && !x.no_show && now()<l.ends
+  const line=(x,i)=>'<div class="row"><span class="rank">'+(x.done?'✓':i+1)+'</span><strong>'+esc(x.name)+(x.mine?' · вы':'')+'</strong>'+(canOffer(x)?button('offer','Предложить обмен','link','data-ticket="'+x.ticket+'" data-mine="'+myRank+'" data-theirs="'+(i+1)+'"'):'')+'</div>'
   let body='<h2>'+esc(l.title)+'</h2><p>'+when(l.starts)+'–'+clock(l.ends)+'</p><div class="note">'+esc(status(l))+'</div>'
-  if(own)body+='<p><b>'+(own.done?'Защита отмечена':'Ваше место — № '+(waiting.findIndex(x=>x.mine)+1))+'</b></p>'+(own.done?'':button('done','Защитил','primary'))
+  if(own?.no_show)body+='<p>Статус: не явился</p>'
+  else if(own)body+='<p><b>'+(own.done?'Защита отмечена':'Ваше место — № '+(waiting.findIndex(x=>x.mine)+1))+'</b></p>'+(own.done?'':button('done','Защитил','primary')+(demo?'':button('leave','Выйти из очереди','link')))
   else if(isOpen(l))body+=button('join','Занять место','primary cta')
   if(model().user){
     body+='<h3 class="detailtitle">В очереди · '+waiting.length+'</h3>'+(waiting.map(line).join('')||'<p>Пока никто не записался.</p>')+'<h3 class="detailtitle">Защитили · '+done.length+'</h3>'+(done.map(line).join('')||'<p>Отметок пока нет.</p>')
   }else body+='<p>Войди и зарегистрируй профиль, чтобы увидеть список студентов.</p>'
+  if(!demo)body+=noticeRows(l.id)
   if(model().admin)body+=button('edit','Изменить пару','outlined cta')+button('roster','Статусы всей группы','soft')+button('delete','Удалить пару','link')
   if(busy && dialogMode==='detail')return
   show('detail',demo?'Пример · очередь':'Очередь на защиту',body)
 }
 async function roster(){
   const data=await request('roster',{lesson:selected})
-  const body=data.people.map(x=>'<div class="row"><strong>'+esc(x.name)+'<br><small>'+(x.ticket==null?'Не записан':x.done?'Защитил':'В очереди')+'</small></strong>'+button('mark',x.done?'Вернуть в очередь':'Защитил','link','data-id="'+esc(x.id)+'" data-value="'+(x.done?0:1)+'"')+'</div>').join('')
+  const body=data.people.map(x=>'<div class="row"><strong>'+esc(x.name)+'<br><small>'+(x.ticket==null?'Не записан':x.no_show?'Не явился':x.done?'Защитил':'В очереди')+'</small></strong>'+(x.no_show?button('restore','Восстановить','link','data-id="'+esc(x.id)+'"'):button('mark',x.done?'Вернуть в очередь':'Защитил','link','data-id="'+esc(x.id)+'" data-value="'+(x.done?0:1)+'"'))+(x.ticket!=null && !x.done && !x.no_show?button('absent-confirm','Не явился','link','data-id="'+esc(x.id)+'"'):'')+'</div>').join('')
   show('roster','Администрирование','<h2>Статусы группы</h2><p>'+esc(model().lessons.find(l=>l.id===selected)?.title)+'</p>'+body+button('back','К очереди','soft cta'))
 }
 function sample(){
@@ -154,6 +167,22 @@ document.addEventListener('click',async e=>{
   busy=true;b.disabled=true
   try{if(act==='delete' && confirm('Удалить пару вместе с её очередью и напоминаниями?')){
       await request('delete-lesson',{lesson:selected});close();await refresh();toast('Пара удалена')
+    }
+    if(act==='history'){
+      const {history}=await request('history',{before:Number(b.dataset.before)})
+      const labels={offered:'Предложение',accepted:'Принято',declined:'Отклонено',exchanged:'Места обменены',expired:'Срок истёк',cancelled:'Отменено',no_show:'Не явился',restored:'Восстановлен'}
+      show('history','Администрирование','<h2>Журнал действий</h2>'+history.map(h=>'<p>'+esc(when(h.at))+' · '+esc(h.lesson)+'<br><b>'+esc(labels[h.kind])+'</b> · '+esc(h.sender||h.actor||'Система')+' → '+esc(h.recipient||h.other)+'</p>').join('')+(history.length===50?button('history','Более ранние события','soft','data-before="'+history.at(-1).id+'"'):'')+(history.length?'':'<p>Записей пока нет.</p>'))
+    }
+    if(act==='absent-confirm')show('confirm','Администрирование','<h2>Неявка</h2><p>Вы действительно хотите отметить этого студента как не явившегося на защиту?</p>'+button('absent','Подтвердить','primary','data-id="'+esc(b.dataset.id)+'"')+button('roster','Отмена','link'))
+    if(['offer','accept','decline','absent','restore','leave','read-notice'].includes(act)){
+      if(act==='leave' && !confirm('Выйти из очереди? При повторной записи место будет в конце.'))return
+      const data={lesson:b.dataset.lesson||selected,student:b.dataset.id,offer:b.dataset.offer,
+        ticket:Number(b.dataset.ticket),mine:Number(b.dataset.mine),theirs:Number(b.dataset.theirs),id:Number(b.dataset.id)}
+      await request(act,data)
+      await refresh();busy=false
+      if(['absent','restore'].includes(act))await roster()
+      else if(dialogMode==='detail')detail()
+      if(act==='offer')toast('Предложение отправлено на 5 минут')
     }
     if(['join','done','mark'].includes(act))await mutate(act,b)
     if(act==='roster')await roster()
