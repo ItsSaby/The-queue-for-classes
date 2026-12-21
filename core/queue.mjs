@@ -1,3 +1,4 @@
+import {exchangeAction,expireOffers,inbox} from './exchange.mjs'
 export class Problem extends Error {
   constructor(status, message) { super(message); this.status = status }
 }
@@ -33,10 +34,11 @@ export async function queue(req, db, identity, mode) {
   const user = identity ? (await db.query('SELECT id,name FROM profiles WHERE id=?',[identity.id]))[0] : null
   const admin = Boolean(identity?.admin)
   const now=Date.now()
+  if(user)await expireOffers(db)
   if(req.method==='GET' && path==='state'){
     const lessons=await db.query('SELECT * FROM lessons ORDER BY starts,id')
-    const entries=user ? await db.query('SELECT e.ticket,e.lesson,p.name,e.done,e.student=? AS mine FROM entries e JOIN profiles p ON p.id=e.student ORDER BY e.ticket',[identity.id]) : []
-    return json({mode, signedIn:!!identity, admin, user:user?.name || null, lessons, entries, now})
+    const entries=user ? await db.query(`SELECT e.ticket,e.lesson,p.name,e.done,e.no_show,CASE WHEN e.no_show=1 THEN 'no_show' WHEN e.done=1 THEN 'completed' ELSE 'waiting' END AS status,e.student=? AS mine FROM entries e JOIN profiles p ON p.id=e.student ORDER BY e.slot,e.ticket`,[identity.id]) : []
+    return json({mode, signedIn:!!identity, admin, user:user?.name || null, lessons, entries, notices:user?await inbox(db,identity.id):[], now})
   }
   insist(req.method==='POST',405,'Метод не поддерживается.')
   insist(identity,401,'Войдите, чтобы продолжить.')
@@ -46,6 +48,9 @@ export async function queue(req, db, identity, mode) {
     return json({ok:true})
   }
   insist(user,403,'Сначала укажите имя в профиле.')
+  if(['history','offer','accept','decline','absent','restore','leave','read-notice'].includes(path)){
+    return exchangeAction(path,db,identity,data)
+  }
   if(path==='lesson' || path==='edit-lesson'){
     insist(admin,403,'Доступно администратору.')
     const {starts,ends,opens}=data
@@ -68,7 +73,7 @@ export async function queue(req, db, identity, mode) {
   }
   if(path==='roster'){
     insist(admin,403,'Доступно администратору.')
-    return json({people:await db.query('SELECT p.id,p.name,e.done,e.ticket FROM profiles p LEFT JOIN entries e ON e.student=p.id AND e.lesson=? ORDER BY p.name,p.id',[lesson.id])})
+    return json({people:await db.query('SELECT p.id,p.name,e.done,e.no_show,e.ticket FROM profiles p LEFT JOIN entries e ON e.student=p.id AND e.lesson=? ORDER BY p.name,p.id',[lesson.id])})
   }
   if(path==='join'){
     // A single write decides both admission time and ticket order in the shared database.
@@ -76,18 +81,19 @@ export async function queue(req, db, identity, mode) {
       SELECT id,? FROM lessons WHERE id=? AND opens<=(julianday('now')-2440587.5)*86400000 AND ends>(julianday('now')-2440587.5)*86400000
       ON CONFLICT(lesson,student) DO NOTHING RETURNING ticket`,[identity.id,lesson.id])
     if(!rows.length){
-      const existing=await db.query('SELECT ticket FROM entries WHERE lesson=? AND student=?',[lesson.id,identity.id])
+      const existing=await db.query('SELECT ticket,no_show FROM entries WHERE lesson=? AND student=?',[lesson.id,identity.id])
+      insist(!existing[0]?.no_show,409,'После неявки запись восстанавливает администратор.')
       insist(existing.length,409,'Запись на эту пару сейчас закрыта.')
     }
   }else if(path==='done'){
-    const rows=await db.query('UPDATE entries SET done=1 WHERE lesson=? AND student=? RETURNING ticket',[lesson.id,identity.id])
+    const rows=await db.query('UPDATE entries SET done=1 WHERE lesson=? AND student=? AND no_show=0 RETURNING ticket',[lesson.id,identity.id])
     insist(rows.length,409,'Сначала запишитесь на пару.')
   }else if(path==='mark'){
     insist(admin,403,'Доступно администратору.')
     insist(typeof data.student==='string' && [0,1].includes(data.done),400,'Проверьте статус.')
     const rows=await db.query(`INSERT INTO entries(lesson,student,done) SELECT ?,id,? FROM profiles WHERE id=?
       AND (?=1 OR EXISTS(SELECT 1 FROM entries WHERE lesson=? AND student=?))
-      ON CONFLICT(lesson,student) DO UPDATE SET done=excluded.done RETURNING ticket`,[lesson.id,data.done,data.student,data.done,lesson.id,data.student])
+      ON CONFLICT(lesson,student) DO UPDATE SET done=excluded.done WHERE entries.no_show=0 RETURNING ticket`,[lesson.id,data.done,data.student,data.done,lesson.id,data.student])
     insist(rows.length,409,'У студента нет записи на эту пару.')
   }else throw new Problem(404,'Страница не найдена.')
   return json({ok:true})
